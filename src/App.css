@@ -31,9 +31,9 @@
   top: 12px;
   left: 12px;
   right: 12px;
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: space-between;
   color: #f5f7ff;
   font-weight: 700;
   font-size: clamp(14px, 4vw, 18px);
@@ -41,6 +41,10 @@
   pointer-events: none;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
   z-index: 2;
+}
+
+.hud-score {
+  justify-self: start;
 }
 
 .hud-score span {
@@ -53,17 +57,23 @@
   transform: scale(1.35);
 }
 
-.hud-lives {
-  display: flex;
-  gap: 6px;
+.hud-timer {
+  justify-self: center;
+  font-variant-numeric: tabular-nums;
+  color: #b9bdd6;
 }
 
-.life-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: #ff5e6c;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+.hud-lives {
+  justify-self: end;
+  display: flex;
+  gap: 4px;
+}
+
+.life-heart {
+  width: 16px;
+  height: 16px;
+  fill: #ff5e6c;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6));
 }
 
 .overlay {

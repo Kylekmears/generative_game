@@ -30,6 +30,8 @@ const MAX_PADDLE_IMPULSE = 3.2
 const WIN_TIME_TARGET_SECONDS = 180
 const TIME_BONUS_STEP = 5
 
+const POINTS_PER_UNUSED_LIFE = 50
+
 const COMBO_POPUP_DURATION_MS = 700
 
 const BRICK_COLORS = ['#ff5e6c', '#ff9f4e', '#ffd93d', '#8ce99a', '#4fd1c5', '#7b9dff']
@@ -49,6 +51,7 @@ type GameState = {
   basePoints: number
   comboPoints: number
   timePoints: number
+  lifePoints: number
   lives: number
   status: GameStatus
   consecutiveHits: number
@@ -83,6 +86,7 @@ function createInitialState(): GameState {
     basePoints: 0,
     comboPoints: 0,
     timePoints: 0,
+    lifePoints: 0,
     lives: 3,
     status: 'ready',
     consecutiveHits: 0,
@@ -93,6 +97,12 @@ function createInitialState(): GameState {
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max)
+}
+
+function formatTime(totalSeconds: number) {
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  return `${minutes}:${seconds.toString().padStart(2, '0')}`
 }
 
 function App() {
@@ -106,7 +116,9 @@ function App() {
   const [basePoints, setBasePoints] = useState(0)
   const [comboPoints, setComboPoints] = useState(0)
   const [timePoints, setTimePoints] = useState(0)
+  const [lifePoints, setLifePoints] = useState(0)
   const [lives, setLives] = useState(3)
+  const [elapsedSeconds, setElapsedSeconds] = useState(0)
 
   const resetBallAndPaddle = (state: GameState) => {
     state.paddleX = GAME_WIDTH / 2 - PADDLE_WIDTH / 2
@@ -126,7 +138,9 @@ function App() {
     setBasePoints(0)
     setComboPoints(0)
     setTimePoints(0)
+    setLifePoints(0)
     setLives(3)
+    setElapsedSeconds(0)
   }
 
   // Pointer / touch control for the paddle, wired up with jQuery.
@@ -174,6 +188,16 @@ function App() {
       $canvas.off('mousemove', onMouseMove)
     }
   }, [])
+
+  // Tick the on-screen timer once per second while the game is in progress.
+  useEffect(() => {
+    if (status !== 'playing') return
+    const interval = window.setInterval(() => {
+      const state = stateRef.current
+      setElapsedSeconds(Math.floor((performance.now() - state.startTime) / 1000))
+    }, 250)
+    return () => window.clearInterval(interval)
+  }, [status])
 
   // Flash the score display via jQuery whenever the score changes.
   useEffect(() => {
@@ -303,7 +327,7 @@ function App() {
             state.comboPopups.push({
               x: brick.x + BRICK_WIDTH / 2,
               y: brick.y + BRICK_HEIGHT / 2,
-              text: `Combo +${comboBonus}!`,
+              text: `+${comboBonus}`,
               createdAt: now,
             })
           }
@@ -316,10 +340,13 @@ function App() {
             const timeInSeconds = (now - state.startTime) / 1000
             const rawTimeBonus = Math.max(0, WIN_TIME_TARGET_SECONDS - timeInSeconds)
             const timeBonus = Math.floor(rawTimeBonus / TIME_BONUS_STEP) * TIME_BONUS_STEP
+            const lifeBonus = state.lives * POINTS_PER_UNUSED_LIFE
             state.timePoints = timeBonus
-            state.score += timeBonus
+            state.lifePoints = lifeBonus
+            state.score += timeBonus + lifeBonus
             setScore(state.score)
             setTimePoints(timeBonus)
+            setLifePoints(lifeBonus)
             state.status = 'won'
             setStatus('won')
           }
@@ -355,9 +382,12 @@ function App() {
             SCORE&nbsp;
             <span ref={scoreRef}>{score}</span>
           </div>
+          <div className="hud-timer">{formatTime(elapsedSeconds)}</div>
           <div className="hud-lives">
             {Array.from({ length: lives }).map((_, i) => (
-              <span key={i} className="life-dot" />
+              <svg key={i} viewBox="0 0 24 24" className="life-heart" aria-hidden="true">
+                <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+              </svg>
             ))}
           </div>
         </div>
@@ -390,6 +420,12 @@ function App() {
                   <li>
                     <span>Time</span>
                     <span>{timePoints}</span>
+                  </li>
+                )}
+                {status === 'won' && (
+                  <li>
+                    <span>Lives</span>
+                    <span>{lifePoints}</span>
                   </li>
                 )}
                 <li className="score-breakdown-total">
