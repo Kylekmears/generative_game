@@ -16,10 +16,20 @@ const BRICK_WIDTH =
 
 const PADDLE_WIDTH = 76
 const PADDLE_HEIGHT = 12
-const PADDLE_Y = GAME_HEIGHT - 36
+const PADDLE_BOTTOM_MARGIN = 130
+const PADDLE_Y = GAME_HEIGHT - PADDLE_BOTTOM_MARGIN
 
 const BALL_RADIUS = 6
 const BASE_BALL_SPEED = 4.4
+const MAX_BALL_VX = BASE_BALL_SPEED * 2.2
+
+// Paddle bounce zones, as fractions of the paddle's half-width from center.
+const STRONG_ZONE = 0.3
+const WEAK_ZONE = 0.1
+const STRONG_IMPULSE = 3.2
+const WEAK_IMPULSE = 1.4
+
+const WIN_TIME_TARGET_SECONDS = 180
 
 const BRICK_COLORS = ['#ff5e6c', '#ff9f4e', '#ffd93d', '#8ce99a', '#4fd1c5', '#7b9dff']
 
@@ -36,6 +46,8 @@ type GameState = {
   score: number
   lives: number
   status: GameStatus
+  consecutiveHits: number
+  startTime: number
 }
 
 function buildBricks(): Brick[] {
@@ -64,6 +76,8 @@ function createInitialState(): GameState {
     score: 0,
     lives: 3,
     status: 'ready',
+    consecutiveHits: 0,
+    startTime: 0,
   }
 }
 
@@ -93,6 +107,7 @@ function App() {
   const startGame = () => {
     stateRef.current = createInitialState()
     stateRef.current.status = 'playing'
+    stateRef.current.startTime = performance.now()
     setStatus('playing')
     setScore(0)
     setLives(3)
@@ -224,10 +239,17 @@ function App() {
         state.ballX <= state.paddleX + PADDLE_WIDTH + BALL_RADIUS
       ) {
         const hitPos = (state.ballX - state.paddleX) / PADDLE_WIDTH - 0.5 // -0.5..0.5
-        const speed = Math.hypot(state.ballVX, state.ballVY)
-        state.ballVX = hitPos * speed * 1.8
+        let impulse = 0
+        if (hitPos <= -STRONG_ZONE) impulse = -STRONG_IMPULSE
+        else if (hitPos <= -WEAK_ZONE) impulse = -WEAK_IMPULSE
+        else if (hitPos < WEAK_ZONE) impulse = 0
+        else if (hitPos < STRONG_ZONE) impulse = WEAK_IMPULSE
+        else impulse = STRONG_IMPULSE
+
+        state.ballVX = clamp(state.ballVX + impulse, -MAX_BALL_VX, MAX_BALL_VX)
         state.ballVY = -Math.abs(state.ballVY)
         state.ballY = PADDLE_Y - BALL_RADIUS
+        state.consecutiveHits = 0
       }
 
       // brick collisions (one per frame)
@@ -239,7 +261,9 @@ function App() {
         const dy = state.ballY - closestY
         if (dx * dx + dy * dy <= BALL_RADIUS * BALL_RADIUS) {
           brick.alive = false
-          state.score += 10
+          state.consecutiveHits += 1
+          const comboBonus = 5 * (state.consecutiveHits - 1)
+          state.score += 10 + comboBonus
           setScore(state.score)
           if (Math.abs(dx) > Math.abs(dy)) {
             state.ballVX *= -1
@@ -247,6 +271,10 @@ function App() {
             state.ballVY *= -1
           }
           if (state.bricks.every((b) => !b.alive)) {
+            const timeInSeconds = (performance.now() - state.startTime) / 1000
+            const timeBonus = Math.round(Math.abs(WIN_TIME_TARGET_SECONDS - timeInSeconds))
+            state.score += timeBonus
+            setScore(state.score)
             state.status = 'won'
             setStatus('won')
           }
