@@ -107,3 +107,29 @@
 .overlay button:active {
   transform: scale(0.95);
 }
+
+.score-breakdown {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: min(220px, 70vw);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.score-breakdown li {
+  display: flex;
+  justify-content: space-between;
+  font-size: clamp(13px, 3.6vw, 15px);
+  color: #b9bdd6;
+}
+
+.score-breakdown-total {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(245, 247, 255, 0.2);
+  color: #ffd93d !important;
+  font-weight: 700;
+  font-size: clamp(15px, 4vw, 18px) !important;
+}

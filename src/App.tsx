@@ -23,18 +23,20 @@ const BALL_RADIUS = 6
 const BASE_BALL_SPEED = 4.4
 const MAX_BALL_VX = BASE_BALL_SPEED * 2.2
 
-// Paddle bounce zones, as fractions of the paddle's half-width from center.
-const STRONG_ZONE = 0.3
-const WEAK_ZONE = 0.1
-const STRONG_IMPULSE = 3.2
-const WEAK_IMPULSE = 1.4
+// Paddle hits nudge the ball's horizontal velocity in proportion to how far
+// from center it was struck, maxing out at the paddle's edges.
+const MAX_PADDLE_IMPULSE = 3.2
 
 const WIN_TIME_TARGET_SECONDS = 180
+const TIME_BONUS_STEP = 5
+
+const COMBO_POPUP_DURATION_MS = 700
 
 const BRICK_COLORS = ['#ff5e6c', '#ff9f4e', '#ffd93d', '#8ce99a', '#4fd1c5', '#7b9dff']
 
 type Brick = { x: number; y: number; color: string; alive: boolean }
 type GameStatus = 'ready' | 'playing' | 'won' | 'lost'
+type ComboPopup = { x: number; y: number; text: string; createdAt: number }
 
 type GameState = {
   paddleX: number
@@ -44,10 +46,14 @@ type GameState = {
   ballVY: number
   bricks: Brick[]
   score: number
+  basePoints: number
+  comboPoints: number
+  timePoints: number
   lives: number
   status: GameStatus
   consecutiveHits: number
   startTime: number
+  comboPopups: ComboPopup[]
 }
 
 function buildBricks(): Brick[] {
@@ -74,10 +80,14 @@ function createInitialState(): GameState {
     ballVY: -BASE_BALL_SPEED,
     bricks: buildBricks(),
     score: 0,
+    basePoints: 0,
+    comboPoints: 0,
+    timePoints: 0,
     lives: 3,
     status: 'ready',
     consecutiveHits: 0,
     startTime: 0,
+    comboPopups: [],
   }
 }
 
@@ -93,6 +103,9 @@ function App() {
 
   const [status, setStatus] = useState<GameStatus>('ready')
   const [score, setScore] = useState(0)
+  const [basePoints, setBasePoints] = useState(0)
+  const [comboPoints, setComboPoints] = useState(0)
+  const [timePoints, setTimePoints] = useState(0)
   const [lives, setLives] = useState(3)
 
   const resetBallAndPaddle = (state: GameState) => {
@@ -110,6 +123,9 @@ function App() {
     stateRef.current.startTime = performance.now()
     setStatus('playing')
     setScore(0)
+    setBasePoints(0)
+    setComboPoints(0)
+    setTimePoints(0)
     setLives(3)
   }
 
@@ -180,7 +196,7 @@ function App() {
     canvas.height = GAME_HEIGHT * dpr
     ctx.scale(dpr, dpr)
 
-    const draw = (state: GameState) => {
+    const draw = (state: GameState, now: number) => {
       ctx.clearRect(0, 0, GAME_WIDTH, GAME_HEIGHT)
 
       ctx.fillStyle = '#0f1224'
@@ -203,13 +219,32 @@ function App() {
       ctx.beginPath()
       ctx.arc(state.ballX, state.ballY, BALL_RADIUS, 0, Math.PI * 2)
       ctx.fill()
+
+      for (const popup of state.comboPopups) {
+        const age = now - popup.createdAt
+        if (age >= COMBO_POPUP_DURATION_MS) continue
+        const t = age / COMBO_POPUP_DURATION_MS
+        ctx.save()
+        ctx.globalAlpha = 1 - t
+        ctx.fillStyle = '#ffd93d'
+        ctx.font = 'bold 15px system-ui, sans-serif'
+        ctx.textAlign = 'center'
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.6)'
+        ctx.shadowBlur = 4
+        ctx.fillText(popup.text, popup.x, popup.y - t * 26)
+        ctx.restore()
+      }
     }
 
     const step = () => {
       const state = stateRef.current
+      const now = performance.now()
+      state.comboPopups = state.comboPopups.filter(
+        (popup) => now - popup.createdAt < COMBO_POPUP_DURATION_MS,
+      )
 
       if (state.status !== 'playing') {
-        draw(state)
+        draw(state, now)
         frameRef.current = requestAnimationFrame(step)
         return
       }
@@ -239,12 +274,7 @@ function App() {
         state.ballX <= state.paddleX + PADDLE_WIDTH + BALL_RADIUS
       ) {
         const hitPos = (state.ballX - state.paddleX) / PADDLE_WIDTH - 0.5 // -0.5..0.5
-        let impulse = 0
-        if (hitPos <= -STRONG_ZONE) impulse = -STRONG_IMPULSE
-        else if (hitPos <= -WEAK_ZONE) impulse = -WEAK_IMPULSE
-        else if (hitPos < WEAK_ZONE) impulse = 0
-        else if (hitPos < STRONG_ZONE) impulse = WEAK_IMPULSE
-        else impulse = STRONG_IMPULSE
+        const impulse = clamp(hitPos / 0.5, -1, 1) * MAX_PADDLE_IMPULSE
 
         state.ballVX = clamp(state.ballVX + impulse, -MAX_BALL_VX, MAX_BALL_VX)
         state.ballVY = -Math.abs(state.ballVY)
@@ -263,18 +293,33 @@ function App() {
           brick.alive = false
           state.consecutiveHits += 1
           const comboBonus = 5 * (state.consecutiveHits - 1)
+          state.basePoints += 10
+          state.comboPoints += comboBonus
           state.score += 10 + comboBonus
           setScore(state.score)
+          setBasePoints(state.basePoints)
+          if (comboBonus > 0) {
+            setComboPoints(state.comboPoints)
+            state.comboPopups.push({
+              x: brick.x + BRICK_WIDTH / 2,
+              y: brick.y + BRICK_HEIGHT / 2,
+              text: `Combo +${comboBonus}!`,
+              createdAt: now,
+            })
+          }
           if (Math.abs(dx) > Math.abs(dy)) {
             state.ballVX *= -1
           } else {
             state.ballVY *= -1
           }
           if (state.bricks.every((b) => !b.alive)) {
-            const timeInSeconds = (performance.now() - state.startTime) / 1000
-            const timeBonus = Math.round(Math.abs(WIN_TIME_TARGET_SECONDS - timeInSeconds))
+            const timeInSeconds = (now - state.startTime) / 1000
+            const rawTimeBonus = Math.max(0, WIN_TIME_TARGET_SECONDS - timeInSeconds)
+            const timeBonus = Math.floor(rawTimeBonus / TIME_BONUS_STEP) * TIME_BONUS_STEP
+            state.timePoints = timeBonus
             state.score += timeBonus
             setScore(state.score)
+            setTimePoints(timeBonus)
             state.status = 'won'
             setStatus('won')
           }
@@ -294,7 +339,7 @@ function App() {
         }
       }
 
-      draw(state)
+      draw(state, now)
       frameRef.current = requestAnimationFrame(step)
     }
 
@@ -329,17 +374,29 @@ function App() {
                 <p>Drag your finger to move the paddle.</p>
               </>
             )}
-            {status === 'won' && (
-              <>
-                <h1>You Win!</h1>
-                <p>Final score: {score}</p>
-              </>
-            )}
-            {status === 'lost' && (
-              <>
-                <h1>Game Over</h1>
-                <p>Final score: {score}</p>
-              </>
+            {status === 'won' && <h1>You Win!</h1>}
+            {status === 'lost' && <h1>Game Over</h1>}
+            {(status === 'won' || status === 'lost') && (
+              <ul className="score-breakdown">
+                <li>
+                  <span>Bricks</span>
+                  <span>{basePoints}</span>
+                </li>
+                <li>
+                  <span>Combo</span>
+                  <span>{comboPoints}</span>
+                </li>
+                {status === 'won' && (
+                  <li>
+                    <span>Time</span>
+                    <span>{timePoints}</span>
+                  </li>
+                )}
+                <li className="score-breakdown-total">
+                  <span>Total</span>
+                  <span>{score}</span>
+                </li>
+              </ul>
             )}
             <button onClick={startGame}>
               {status === 'ready' ? 'Tap to Start' : 'Play Again'}
