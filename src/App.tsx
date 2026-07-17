@@ -32,7 +32,7 @@ const TIME_BONUS_STEP = 5
 
 const POINTS_PER_UNUSED_LIFE = 50
 
-const COMBO_POPUP_DURATION_MS = 700
+const COMBO_POPUP_DURATION_MS = 800
 
 const BRICK_COLORS = ['#ff5e6c', '#ff9f4e', '#ffd93d', '#8ce99a', '#4fd1c5', '#7b9dff']
 
@@ -251,7 +251,7 @@ function App() {
         ctx.save()
         ctx.globalAlpha = 1 - t
         ctx.fillStyle = '#ffd93d'
-        ctx.font = 'bold 15px system-ui, sans-serif'
+        ctx.font = 'bold 18px system-ui, sans-serif'
         ctx.textAlign = 'center'
         ctx.shadowColor = 'rgba(0, 0, 0, 0.6)'
         ctx.shadowBlur = 4
@@ -382,7 +382,9 @@ function App() {
             SCORE&nbsp;
             <span ref={scoreRef}>{score}</span>
           </div>
-          <div className="hud-timer">{formatTime(elapsedSeconds)}</div>
+          <div className="hud-timer">
+            {formatTime(Math.max(0, WIN_TIME_TARGET_SECONDS - elapsedSeconds))}
+          </div>
           <div className="hud-lives">
             {Array.from({ length: lives }).map((_, i) => (
               <svg key={i} viewBox="0 0 24 24" className="life-heart" aria-hidden="true">
@@ -413,18 +415,18 @@ function App() {
                   <span>{basePoints}</span>
                 </li>
                 <li>
-                  <span>Combo</span>
+                  <span>Combo Bonuses</span>
                   <span>{comboPoints}</span>
                 </li>
                 {status === 'won' && (
                   <li>
-                    <span>Time</span>
+                    <span>Time Bonus</span>
                     <span>{timePoints}</span>
                   </li>
                 )}
                 {status === 'won' && (
                   <li>
-                    <span>Lives</span>
+                    <span>Remaining Lives Bonus (50 each)</span>
                     <span>{lifePoints}</span>
                   </li>
                 )}
